@@ -6,8 +6,6 @@ A [QuickLook](https://github.com/QL-Win/QuickLook) plugin that remembers where y
 
 **Why:** QuickLook opens every preview in the middle of the screen, so a preview you keep beside your work has to be dragged back there every time you press <kbd>Space</kbd>.
 
-Made with Claude.
-
 ## Install
 
 1. Download `QuickLook.Plugin.StickyPosition.qlplugin` from the [latest release](../../releases/latest).
