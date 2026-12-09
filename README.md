@@ -17,13 +17,14 @@ A [QuickLook](https://github.com/QL-Win/QuickLook) plugin that remembers where y
 - **Remember a position:** drag or resize a preview. It's saved for that file type when you let go. Drag a `.pdf` preview once, and every `.pdf` opens in that spot at that size; Markdown, images and folders each keep their own spot.
 - **Lock a position:** open the **⋯** menu on a preview and choose **Lock position for .pdf**. The window's current position is saved, and later drags and resizes of `.pdf` previews move only that window; the next `.pdf` still opens at the locked spot. **Unlock position for .pdf** goes back to saving every drag.
 - **Forget a position:** **⋯** menu, **Forget position for .pdf**. This also unlocks the type. The next `.pdf` opens where QuickLook puts it.
+- **One spot for every file type:** **⋯** menu, **Use one spot for all file types**. Every preview then opens centred on the same spot at the size QuickLook picks, kept on screen, like Quick Look on macOS. The window on screen becomes that spot; drag a preview to move it. **Remember a spot per file type** switches back, and your per-type spots are still there.
 - **Pinned windows:** dragging a pinned ("prevent closing") preview doesn't save anything. A new preview that would open exactly on top of another preview window is shifted down and right a little.
 
 File types you haven't placed yet open wherever QuickLook puts them, as if the plugin weren't installed. Dragging, snapping, maximising and fullscreen all behave normally. Previews with a fixed size (folders, unknown files, the plugin installer) keep their size; only their position is remembered.
 
 ### Several monitors and scaling
 
-Positions are stored as fractions of the monitor's work area, so they survive resolution and scaling changes. With several monitors, the preview opens on the monitor QuickLook chose (the one with the window you pressed <kbd>Space</kbd> in), at the saved spot on that monitor.
+Positions are stored as fractions of the monitor's work area, so they survive resolution and scaling changes. With several monitors, the preview opens on the monitor QuickLook chose (the one with the window you pressed <kbd>Space</kbd> in), at the saved spot on that monitor. Monitors with different scaling are handled: QuickLook 4.6 rescales a window that lands on another monitor, and the plugin puts it back on the saved spot.
 
 ### A default position for new file types
 
@@ -66,7 +67,7 @@ No .NET SDK needed. `build.ps1` compiles with the C# compiler that ships with th
 
 ## Caveats
 
-- The plugin reads QuickLook internals by reflection: `ViewWindowManager._viewerWindow`, `ViewerWindow._path`, `ViewerWindow.Pinned` and `ViewerWindow.ContextObject`. A QuickLook release that renames the first two switches the plugin off: previews go back to QuickLook's usual placement, and one line in QuickLook's log says so. Tested on QuickLook 4.5.0; the names were still present in QuickLook's source on 2026-09-14.
+- The plugin reads QuickLook internals by reflection: `ViewWindowManager._viewerWindow`, `ViewerWindow._path`, `ViewerWindow.Pinned` and `ViewerWindow.ContextObject`. A QuickLook release that renames the first two switches the plugin off: previews go back to QuickLook's usual placement, and one line in QuickLook's log says so. Tested on QuickLook 4.5.0 and 4.6.0; the names were still present in QuickLook's source on 2026-09-14.
 - A position set with <kbd>Win</kbd>+<kbd>Arrow</kbd> isn't saved on its own; drag the window, or use **Lock position**.
 
 ## Credits

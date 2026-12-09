@@ -40,6 +40,7 @@ namespace QuickLook.Plugin.StickyPosition
         private const int WM_WINDOWPOSCHANGING = 0x0046;
         private const int WM_ENTERSIZEMOVE = 0x0231;
         private const int WM_EXITSIZEMOVE = 0x0232;
+        private const int WM_DPICHANGED = 0x02E0;
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
@@ -57,6 +58,7 @@ namespace QuickLook.Plugin.StickyPosition
         private static readonly Dictionary<IntPtr, RECT> Moving = new Dictionary<IntPtr, RECT>();
         private static readonly Dictionary<IntPtr, string> PlacedPath = new Dictionary<IntPtr, string>();
         private static readonly Dictionary<IntPtr, Window> Windows = new Dictionary<IntPtr, Window>();
+        private static readonly HashSet<IntPtr> Rescaling = new HashSet<IntPtr>();
 
         public int Priority { get { return int.MinValue; } }
 
@@ -101,9 +103,16 @@ namespace QuickLook.Plugin.StickyPosition
                 lockItem.Header = (locked ? "Unlock position for " : "Lock position for ") + type;
                 lockItem.Command = new LockCommand(window, lockItem);
 
+                var oneSpot = OneSpot();
                 return new IMenuItem[]
                 {
                     lockItem,
+                    new MoreMenuItem
+                    {
+                        Header = oneSpot ? "Remember a spot per file type" : "Use one spot for all file types",
+                        Icon = "\uE8A0",
+                        Command = new OneSpotCommand(window),
+                    },
                     new MoreMenuItem
                     {
                         Header = "Forget position for " + type,
@@ -170,6 +179,7 @@ namespace QuickLook.Plugin.StickyPosition
                 {
                     Moving.Remove(hwnd);
                     PlacedPath.Remove(hwnd);
+                    Rescaling.Remove(hwnd);
                     Windows.Remove(hwnd);
                     window.Dispatcher.BeginInvoke(new Action(Attach), DispatcherPriority.ApplicationIdle);
                 };
@@ -233,9 +243,18 @@ namespace QuickLook.Plugin.StickyPosition
                         if (moved)                      // a click on the title bar is not a placement
                             Save(hwnd, false);
                         break;
+                    case WM_DPICHANGED:
+                        // QuickLook 4.6 is per-monitor DPI aware: a preview placed on a
+                        // monitor with another scale gets this, and WPF then resizes the
+                        // window by the scale ratio. Hooks run before WPF's own handling,
+                        // so mark the window and put that resize back on the saved spot.
+                        // A drag across monitors is the user's and keeps WPF's rescale.
+                        if (!Moving.ContainsKey(hwnd))
+                            Rescaling.Add(hwnd);
+                        break;
                     case WM_WINDOWPOSCHANGING:
                         if (!Moving.ContainsKey(hwnd))
-                            Place(hwnd, lParam);
+                            Place(hwnd, lParam, Rescaling.Remove(hwnd));
                         break;
                 }
             }
@@ -246,7 +265,8 @@ namespace QuickLook.Plugin.StickyPosition
         // Rewrite QuickLook's placement: while the window is hidden, or when a
         // visible window has just been handed a new file. Anything else (a snap,
         // maximise, fullscreen, a restore) is the user's and passes through.
-        private static void Place(IntPtr hwnd, IntPtr lParam)
+        // rescale: WPF is applying a DPI change to a window the plugin placed.
+        private static void Place(IntPtr hwnd, IntPtr lParam, bool rescale)
         {
             var pos = (WINDOWPOS)Marshal.PtrToStructure(lParam, typeof(WINDOWPOS));
             if ((pos.flags & SWP_NOMOVE) != 0 && (pos.flags & SWP_NOSIZE) != 0)
@@ -258,7 +278,7 @@ namespace QuickLook.Plugin.StickyPosition
             if (string.IsNullOrEmpty(path))
                 return;
             string placed;
-            if (IsWindowVisible(hwnd) && PlacedPath.TryGetValue(hwnd, out placed) && placed == path)
+            if (!rescale && IsWindowVisible(hwnd) && PlacedPath.TryGetValue(hwnd, out placed) && placed == path)
                 return;
             PlacedPath[hwnd] = path;
 
@@ -284,7 +304,16 @@ namespace QuickLook.Plugin.StickyPosition
             int ww = work.right - work.left, wh = work.bottom - work.top;
             x = work.left + (int)Math.Round(f[0] * ww);
             y = work.top + (int)Math.Round(f[1] * wh);
-            if (CanResize(hwnd))                        // fixed-size previews keep QuickLook's size
+            if (OneSpot())
+            {
+                // One spot: QuickLook's size for this file, centred where the saved
+                // window was centred, kept inside the work area.
+                x = work.left + (int)Math.Round((f[0] + f[2] / 2) * ww) - cx / 2;
+                y = work.top + (int)Math.Round((f[1] + f[3] / 2) * wh) - cy / 2;
+                x = Math.Max(work.left, Math.Min(x, work.right - cx));
+                y = Math.Max(work.top, Math.Min(y, work.bottom - cy));
+            }
+            else if (CanResize(hwnd))                   // fixed-size previews keep QuickLook's size
             {
                 cx = (int)Math.Round(f[2] * ww);
                 cy = (int)Math.Round(f[3] * wh);
@@ -350,8 +379,11 @@ namespace QuickLook.Plugin.StickyPosition
 
         // One id per file type: md, pdf, folder, noext. Settings are Pos_<id>
         // (left,top,width,height as fractions of the work area) and Lock_<id>.
+        // With OneSpot=1 every file shares the id "all" and keeps QuickLook's size.
         private static string TypeId(string path)
         {
+            if (OneSpot())
+                return "all";
             if (Directory.Exists(path))
                 return "folder";
             var ext = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
@@ -366,6 +398,8 @@ namespace QuickLook.Plugin.StickyPosition
         private static string TypeLabel(string path)
         {
             var id = TypeId(path);
+            if (id == "all")
+                return "all file types";
             if (id == "folder")
                 return "folders";
             if (id == "noext")
@@ -376,6 +410,11 @@ namespace QuickLook.Plugin.StickyPosition
         private static bool IsLocked(string path)
         {
             return SettingHelper.Get("Lock_" + TypeId(path), string.Empty, Domain) == "1";
+        }
+
+        private static bool OneSpot()
+        {
+            return SettingHelper.Get("OneSpot", string.Empty, Domain) == "1";
         }
 
         private static double[] Parse(string s)
@@ -474,6 +513,30 @@ namespace QuickLook.Plugin.StickyPosition
                         Save(hwnd, true);               // lock what is on screen now
                     SettingHelper.Set("Lock_" + TypeId(path), locking ? "1" : string.Empty, Domain);
                     _item.Header = (locking ? "Unlock position for " : "Lock position for ") + TypeLabel(path);
+                }
+                catch { }
+            }
+        }
+
+        // Switches between a spot per file type and one shared spot. Turning one
+        // spot on saves the window on screen as that spot; per-type spots are kept.
+        private class OneSpotCommand : ICommand
+        {
+            private readonly Window _built;
+
+            public OneSpotCommand(Window built) { _built = built; }
+
+            public event EventHandler CanExecuteChanged { add { } remove { } }
+            public bool CanExecute(object parameter) { return true; }
+
+            public void Execute(object parameter)
+            {
+                try
+                {
+                    var on = !OneSpot();
+                    SettingHelper.Set("OneSpot", on ? "1" : string.Empty, Domain);
+                    if (on && string.IsNullOrEmpty(SettingHelper.Get("Pos_all", string.Empty, Domain)))
+                        Save(MenuWindow(_built), true);
                 }
                 catch { }
             }
